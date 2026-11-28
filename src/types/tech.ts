@@ -13,6 +13,7 @@ export type TechPlacement = 'tree' | 'corner';
 export interface Technology {
   id: string;
   name: string;
+  icon: string | null;
   description: string;
   area: TechArea;
   category: string;

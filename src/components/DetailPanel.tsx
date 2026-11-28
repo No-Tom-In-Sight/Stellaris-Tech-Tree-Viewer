@@ -71,11 +71,23 @@ export function DetailPanel({
       </div>
 
       <div className="detail-panel__content">
-        <h2 className="detail-panel__title">{tech.name}</h2>
-
-        {tech.subcategory && (
-          <div className="detail-panel__sub">{tech.subcategory}</div>
-        )}
+        <div className="detail-panel__hero">
+          {tech.icon && (
+            <img
+              src={`./${tech.icon}`}
+              alt={tech.name}
+              className="detail-panel__icon"
+              width={52}
+              height={52}
+            />
+          )}
+          <div className="detail-panel__hero-text">
+            <h2 className="detail-panel__title">{tech.name}</h2>
+            {tech.subcategory && (
+              <div className="detail-panel__sub">{tech.subcategory}</div>
+            )}
+          </div>
+        </div>
 
         {tech.description && (
           <p className="detail-panel__desc">{tech.description}</p>
@@ -149,10 +161,19 @@ export function DetailPanel({
                       style={{ borderColor: pMeta.border }}
                       onClick={() => onSelectTech(pre)}
                     >
-                      <span
-                        className="tech-chip__dot"
-                        style={{ background: pMeta.accent }}
-                      />
+                      {pre.icon ? (
+                        <img
+                          src={`./${pre.icon}`}
+                          alt=""
+                          className="tech-chip__icon"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <span
+                          className="tech-chip__dot"
+                          style={{ background: pMeta.accent }}
+                        />
+                      )}
                       <span>{pre.name}</span>
                       <span className="tech-chip__tier">
                         {pre.tier !== null ? `T${pre.tier}` : ''}
@@ -189,10 +210,19 @@ export function DetailPanel({
                     style={{ borderColor: nMeta.border }}
                     onClick={() => onSelectTech(next)}
                   >
-                    <span
-                      className="tech-chip__dot"
-                      style={{ background: nMeta.accent }}
-                    />
+                    {next.icon ? (
+                      <img
+                        src={`./${next.icon}`}
+                        alt=""
+                        className="tech-chip__icon"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span
+                        className="tech-chip__dot"
+                        style={{ background: nMeta.accent }}
+                      />
+                    )}
                     <span>{next.name}</span>
                     <span className="tech-chip__tier">
                       {next.tier !== null ? `T${next.tier}` : ''}

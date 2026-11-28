@@ -33,6 +33,16 @@ function detectKind(colorRaw, subcategory) {
   return 'standard';
 }
 
+function normalizeWikiHref(href) {
+  if (!href) return '';
+  return href
+    .replace(/^https?:\/\/stellaris\.paradoxwikis\.com/i, '')
+    .replace(/^file:\/\/\/.*\/(physics|society|engineering)\.html/i, (_, area) => {
+      const cap = area.charAt(0).toUpperCase() + area.slice(1).toLowerCase();
+      return `/${cap}_research`;
+    });
+}
+
 function extractListItems($, $cell) {
   if (!$cell || $cell.length === 0) return [];
   const items = [];
@@ -40,7 +50,6 @@ function extractListItems($, $cell) {
   if ($lis.length > 0) {
     $lis.each((_, li) => {
       const $li = $(li);
-      // Skip parent <li> that wraps a nested <ul> without adding duplicate text; keep clean leaf or direct text
       const $clone = $li.clone();
       $clone.find('ul').remove();
       const text = cleanText($clone.text());
@@ -48,7 +57,7 @@ function extractListItems($, $cell) {
         const links = [];
         $clone.find('a[href]').each((__, a) => {
           links.push({
-            href: $(a).attr('href') || '',
+            href: normalizeWikiHref($(a).attr('href') || ''),
             title: $(a).attr('title') || '',
             text: cleanText($(a).text()),
           });
@@ -57,7 +66,6 @@ function extractListItems($, $cell) {
       }
     });
   } else {
-    // Handle <br> separated lines or single block
     const html = $cell.html() || '';
     const parts = html.split(/<br\s*\/?>/i);
     for (const part of parts) {
@@ -67,7 +75,7 @@ function extractListItems($, $cell) {
         const links = [];
         $part('a[href]').each((_, a) => {
           links.push({
-            href: $part(a).attr('href') || '',
+            href: normalizeWikiHref($part(a).attr('href') || ''),
             title: $part(a).attr('title') || '',
             text: cleanText($part(a).text()),
           });
@@ -98,9 +106,106 @@ function extractDlc($, $cell) {
   return [...dlcs];
 }
 
+// Discover saved browser asset directories (*_files / *_fichiers)
+const assetDirs = [];
+for (const { area } of SOURCES) {
+  for (const suffix of ['_files', '_fichiers']) {
+    const candidate = path.resolve(process.cwd(), `${area}${suffix}`);
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+      assetDirs.push({ area, dir: candidate });
+    }
+  }
+}
+
+// Build case-insensitive file index across all asset directories
+const assetFileIndex = new Map();
+for (const { dir } of assetDirs) {
+  for (const entry of fs.readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    if (!fs.statSync(full).isFile()) continue;
+    const key = entry.toLowerCase();
+    if (!assetFileIndex.has(key)) {
+      assetFileIndex.set(key, full);
+    }
+  }
+}
+
+const iconsOutDir = path.resolve(process.cwd(), 'public', 'icons', 'tech');
+if (!fs.existsSync(iconsOutDir)) {
+  fs.mkdirSync(iconsOutDir, { recursive: true });
+}
+
+const copiedIcons = new Set();
+
+function resolveAndCopyIcon($, $iconCell, area) {
+  if (!$iconCell || $iconCell.length === 0) return null;
+
+  const $img = $iconCell.find('img').first();
+  const $link = $iconCell.find('a[href]').first();
+  const srcRaw = ($img.attr('src') || '').trim();
+  const hrefRaw = normalizeWikiHref(($link.attr('href') || '').trim());
+
+  const candidatePaths = [];
+
+  if (srcRaw && !srcRaw.startsWith('http') && !srcRaw.startsWith('data:')) {
+    const decoded = decodeURIComponent(srcRaw.replace(/^\.\//, ''));
+    candidatePaths.push(path.resolve(process.cwd(), decoded));
+    const base = path.basename(decoded);
+    for (const suffix of ['_files', '_fichiers']) {
+      candidatePaths.push(path.resolve(process.cwd(), `${area}${suffix}`, base));
+    }
+    const indexed = assetFileIndex.get(base.toLowerCase());
+    if (indexed) candidatePaths.push(indexed);
+  } else if (srcRaw) {
+    try {
+      const u = new URL(srcRaw);
+      const base = decodeURIComponent(path.basename(u.pathname));
+      const indexed = assetFileIndex.get(base.toLowerCase());
+      if (indexed) candidatePaths.push(indexed);
+    } catch {
+      // ignore invalid url
+    }
+  }
+
+  // Fallback: extract filename from /File:Tech_xxx.png
+  const fileMatch = hrefRaw.match(/\/File:([^#?]+)/i);
+  if (fileMatch) {
+    const fname = decodeURIComponent(fileMatch[1]).replace(/\s+/g, '_');
+    const indexed = assetFileIndex.get(fname.toLowerCase());
+    if (indexed) candidatePaths.push(indexed);
+  }
+
+  let sourceFile = null;
+  for (const p of candidatePaths) {
+    if (p && fs.existsSync(p) && fs.statSync(p).isFile()) {
+      sourceFile = p;
+      break;
+    }
+  }
+
+  if (!sourceFile) return null;
+
+  // Clean filename (remove duplicate browser suffixes like " (1)" if any)
+  const ext = path.extname(sourceFile) || '.png';
+  const baseName = path
+    .basename(sourceFile, ext)
+    .replace(/\s*\(\d+\)$/, '')
+    .replace(/[^a-zA-Z0-9._-]/g, '_');
+  const cleanFileName = `${baseName}${ext.toLowerCase()}`;
+
+  if (!copiedIcons.has(cleanFileName)) {
+    fs.copyFileSync(sourceFile, path.join(iconsOutDir, cleanFileName));
+    copiedIcons.add(cleanFileName);
+  }
+
+  return `icons/tech/${cleanFileName}`;
+}
+
 const rawTechs = [];
 const seenIds = new Set();
 let nonMildtableCount = 0;
+let iconsFound = 0;
+let iconsMissing = 0;
 
 for (const { area, file, wikiPage } of SOURCES) {
   const filePath = path.resolve(process.cwd(), file);
@@ -140,14 +245,25 @@ for (const { area, file, wikiPage } of SOURCES) {
       return;
     }
 
-    const $rows = $table.children('tbody').length > 0
-      ? $table.children('tbody').children('tr')
-      : $table.children('tr');
+    const $thead = $table.children('thead');
+    const $tbody = $table.children('tbody');
+    let $headerRow;
+    let $dataRows;
 
-    if ($rows.length < 2) return;
+    if ($thead.length > 0) {
+      $headerRow = $thead.children('tr').first();
+      $dataRows = $tbody.length > 0 ? $tbody.children('tr') : $table.children('tr');
+    } else {
+      const $allRows = $tbody.length > 0 ? $tbody.children('tr') : $table.children('tr');
+      if ($allRows.length < 2) return;
+      $headerRow = $allRows.first();
+      $dataRows = $allRows.slice(1);
+    }
+
+    if ($dataRows.length === 0) return;
 
     const headers = [];
-    $rows.first().children('th, td').each((__, cell) => {
+    $headerRow.children('th, td').each((__, cell) => {
       headers.push(cleanText($(cell).text()).toLowerCase());
     });
 
@@ -165,17 +281,20 @@ for (const { area, file, wikiPage } of SOURCES) {
     const subcategory = [currentH3, currentH4].filter(Boolean).join(' — ');
     const isEventSection = /event technologies|precursor technologies/i.test(subcategory);
 
-    $rows.slice(1).each((__, row) => {
+    $dataRows.each((__, row) => {
       const $row = $(row);
       const $tds = $row.children('td');
       if ($tds.length < 3) return;
+
+      const icon = resolveAndCopyIcon($, $tds.eq(0), area);
+      if (icon) iconsFound++;
+      else iconsMissing++;
 
       const $nameCell = $tds.eq(techIdx);
       const $nameClone = $nameCell.clone();
       const description = cleanText($nameClone.find('.hidem').text());
       $nameClone.find('.hidem').remove();
 
-      // Detect color indicator
       let colorStyle = '';
       $nameClone.find('span[style]').each((___, sp) => {
         const st = $(sp).attr('style') || '';
@@ -224,6 +343,7 @@ for (const { area, file, wikiPage } of SOURCES) {
         id,
         anchor,
         name,
+        icon,
         description,
         area,
         category: currentH2 || 'General',
@@ -265,7 +385,6 @@ for (const t of rawTechs) {
   }
 }
 
-// Sort names descending by length for safe substring matching
 const allTechNames = [...byNameLower.keys()].sort((a, b) => b.length - a.length);
 
 function pickBestCandidate(ids, currentArea) {
@@ -280,12 +399,10 @@ function resolvePrereqItem(item, currentTech) {
   const txt = item.text;
   const txtLower = txt.toLowerCase();
 
-  // 1. Check explicit wiki links pointing to a research page or tech anchor
   for (const link of item.links) {
     const href = link.href || '';
     if (href.startsWith('/File:')) continue;
 
-    // /Physics_research#Some_Tech or #Some_Tech
     const hashMatch = href.match(/(?:\/(Physics|Society|Engineering)_research)?#(.+)$/i);
     if (hashMatch) {
       const targetArea = (hashMatch[1] || currentTech.area).toLowerCase();
@@ -299,18 +416,18 @@ function resolvePrereqItem(item, currentTech) {
       }
     }
 
-    // /Some_Tech_Name
     const pathMatch = href.match(/^\/([^/#?:]+)$/);
     if (pathMatch) {
       const slug = decodeURIComponent(pathMatch[1]).toLowerCase();
-      const hit = byAnchor.get(slug) || pickBestCandidate(byNameLower.get(slug.replace(/_/g, ' ')), currentTech.area);
+      const hit =
+        byAnchor.get(slug) ||
+        pickBestCandidate(byNameLower.get(slug.replace(/_/g, ' ')), currentTech.area);
       if (hit && hit !== currentTech.id) {
         matchedIds.add(hit);
         continue;
       }
     }
 
-    // Link title matching exact tech name
     if (link.title) {
       const hit = pickBestCandidate(byNameLower.get(link.title.toLowerCase()), currentTech.area);
       if (hit && hit !== currentTech.id) {
@@ -319,20 +436,17 @@ function resolvePrereqItem(item, currentTech) {
     }
   }
 
-  // 2. Exact match on item text (stripped of leading/trailing punctuation)
   const stripped = txtLower.replace(/^[:\-–—•\s]+|[:\-–—•\s]+$/g, '');
   if (byNameLower.has(stripped)) {
     const hit = pickBestCandidate(byNameLower.get(stripped), currentTech.area);
     if (hit && hit !== currentTech.id) matchedIds.add(hit);
   }
 
-  // 3. Handle "X or Y" / "Any of: X, Y" / plain-text tech names next to File:Tech_ icon
   if (matchedIds.size === 0) {
     const hasTechIcon = item.links.some((l) => /File:Tech_/i.test(l.href));
     if (hasTechIcon || /\bor\b/i.test(txtLower)) {
       for (const candidateName of allTechNames) {
         if (candidateName.length < 4) continue;
-        // Word boundary match
         const escaped = candidateName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const re = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
         if (re.test(txtLower)) {
@@ -356,7 +470,6 @@ const technologies = rawTechs.map((t) => {
     const matched = resolvePrereqItem(item, t);
     if (matched.length > 0) {
       for (const id of matched) prereqTechIds.add(id);
-      // If item also contains extra condition text (like "or", "Year", "not"), preserve note if long
       const matchedNames = matched
         .map((id) => rawTechs.find((x) => x.id === id)?.name || '')
         .filter(Boolean);
@@ -374,6 +487,7 @@ const technologies = rawTechs.map((t) => {
   return {
     id: t.id,
     name: t.name,
+    icon: t.icon,
     description: t.description,
     area: t.area,
     category: t.category,
@@ -393,7 +507,6 @@ const technologies = rawTechs.map((t) => {
   };
 });
 
-// Compute reverse unlocks and determine which techs belong in the "untiered / isolated corner"
 const unlocksMap = new Map(technologies.map((t) => [t.id, []]));
 for (const t of technologies) {
   for (const preId of t.prerequisites) {
@@ -405,10 +518,6 @@ for (const t of technologies) {
 
 for (const t of technologies) {
   t.unlocks = unlocksMap.get(t.id) || [];
-  // Classify isolated / off-tree techs:
-  // - Any tech with no numeric tier (tier === null)
-  // - Event / Precursor / Acquisition techs that have NO tech prerequisites and unlock NO other techs (completely detached from the tier tree)
-  // - Repeatable endgame techs (they sit outside the progression tree; cost 50000+)
   const isDetachedEvent =
     (t.isEventSection || t.kind === 'acquisition') &&
     t.prerequisites.length === 0 &&
@@ -439,36 +548,19 @@ fs.writeFileSync(
   'utf8'
 );
 
-// Print summary stats
 const byArea = {};
 let totalEdges = 0;
 let crossAreaEdges = 0;
-let cornerCount = 0;
-let nullTierCount = 0;
-let repeatableCount = 0;
-let detachedEventCount = 0;
-
 for (const t of technologies) {
   byArea[t.area] = (byArea[t.area] || 0) + 1;
   totalEdges += t.prerequisites.length;
   for (const preId of t.prerequisites) {
     if (!preId.startsWith(`${t.area}:`)) crossAreaEdges++;
   }
-  if (t.placement === 'corner') cornerCount++;
-  if (t.tier === null) nullTierCount++;
-  if (t.kind === 'repeatable') repeatableCount++;
-  if (
-    (t.isEventSection || t.kind === 'acquisition') &&
-    t.prerequisites.length === 0 &&
-    t.unlocks.length === 0
-  ) {
-    detachedEventCount++;
-  }
 }
 
 console.log('Extraction complete ->', outPath);
 console.log('Total technologies:', technologies.length, byArea);
-console.log('Non-mildtable tables skipped:', nonMildtableCount);
 console.log('Total prerequisite edges:', totalEdges, '(cross-area:', crossAreaEdges + ')');
-console.log('Placement breakdown: tree =', technologies.length - cornerCount, '| corner =', cornerCount);
-console.log('Corner reasons: nullTier =', nullTierCount, '| repeatable =', repeatableCount, '| detachedEvent/Acquisition =', detachedEventCount);
+console.log('Icons:', { found: iconsFound, missing: iconsMissing, uniqueCopied: copiedIcons.size });
+console.log('Non-mildtable tables skipped:', nonMildtableCount);

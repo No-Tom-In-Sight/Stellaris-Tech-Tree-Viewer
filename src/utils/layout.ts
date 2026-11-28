@@ -1,8 +1,8 @@
 import type { Edge, Node } from '@xyflow/react';
 import { AREA_META, type TechArea, type Technology } from '../types/tech';
 
-export const NODE_WIDTH = 228;
-export const NODE_HEIGHT = 76;
+export const NODE_WIDTH = 264;
+export const NODE_HEIGHT = 82;
 const COL_GAP = 96;
 const ROW_GAP = 22;
 const COMP_GAP = 16;

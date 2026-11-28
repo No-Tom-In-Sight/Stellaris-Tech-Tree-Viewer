@@ -61,6 +61,18 @@ export const TechNode = memo(function TechNode({ data }: NodeProps) {
 
       <div className="tech-card__strip" />
 
+      {tech.icon && (
+        <div className="tech-card__icon-wrap">
+          <img
+            src={`./${tech.icon}`}
+            alt=""
+            className="tech-card__icon"
+            loading="lazy"
+            draggable={false}
+          />
+        </div>
+      )}
+
       <div className="tech-card__body">
         <div className="tech-card__top">
           <span className="tech-card__title" title={tech.name}>

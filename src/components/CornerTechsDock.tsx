@@ -67,10 +67,19 @@ export function CornerTechsDock({
                     className={`corner-item ${selectedId === t.id ? 'corner-item--active' : ''} ${researchedIds.has(t.id) ? 'corner-item--done' : ''}`}
                     onClick={() => onSelectTech(t)}
                   >
-                    <span
-                      className="corner-item__dot"
-                      style={{ background: KIND_META.repeatable.color }}
-                    />
+                    {t.icon ? (
+                      <img
+                        src={`./${t.icon}`}
+                        alt=""
+                        className="corner-item__icon"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span
+                        className="corner-item__dot"
+                        style={{ background: KIND_META.repeatable.color }}
+                      />
+                    )}
                     <span className="corner-item__name">{t.name}</span>
                     <span className="corner-item__cat">{t.category}</span>
                   </button>
@@ -92,10 +101,19 @@ export function CornerTechsDock({
                     className={`corner-item ${selectedId === t.id ? 'corner-item--active' : ''} ${researchedIds.has(t.id) ? 'corner-item--done' : ''}`}
                     onClick={() => onSelectTech(t)}
                   >
-                    <span
-                      className="corner-item__dot"
-                      style={{ background: KIND_META[t.kind].color }}
-                    />
+                    {t.icon ? (
+                      <img
+                        src={`./${t.icon}`}
+                        alt=""
+                        className="corner-item__icon"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span
+                        className="corner-item__dot"
+                        style={{ background: KIND_META[t.kind].color }}
+                      />
+                    )}
                     <span className="corner-item__name">{t.name}</span>
                     <span className="corner-item__cat">
                       {t.tier !== null ? `T${t.tier}` : '—'}
